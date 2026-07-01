@@ -1,0 +1,171 @@
+name: Deploy to Production
+
+on:
+  push:
+    branches: [main]
+
+# Only one production deploy at a time
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false  # Never cancel an in-flight production deploy
+
+env:
+  NODE_VERSION: "20.x"
+
+jobs:
+  # ─── Job 1: Final safety gate before deploying ───────────────────────────────
+  pre-deploy-checks:
+    name: Pre-Deploy Safety Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests (final check)
+        run: npm run test
+        env:
+          ANTHROPIC_API_KEY: "test-placeholder-not-real"
+          UPSTASH_REDIS_REST_URL: "https://mock.upstash.io"
+          UPSTASH_REDIS_REST_TOKEN: "mock-token"
+          NEXT_PUBLIC_APP_URL: "http://localhost:3000"
+
+      - name: Security audit (block on high/critical)
+        run: npm audit --audit-level=high
+
+  # ─── Job 2: Deploy to Vercel Production ──────────────────────────────────────
+  deploy-production:
+    name: Deploy to Vercel Production
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [pre-deploy-checks]
+    environment:
+      name: production
+      url: https://resumade.com
+    outputs:
+      deployment-url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+
+      - name: Cache Next.js build output
+        uses: actions/cache@v4
+        with:
+          path: |
+            .next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}-${{ hashFiles('**/*.ts', '**/*.tsx', '**/*.js') }}
+          restore-keys: |
+            nextjs-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}-
+            nextjs-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Deploy to Vercel production
+        id: deploy
+        run: |
+          npx vercel --prod \
+            --token=${{ secrets.VERCEL_TOKEN }} \
+            --yes \
+            2>&1 | tee deploy-output.txt
+          # Extract deployment URL from output
+          DEPLOY_URL=$(grep -oP 'https://[^\s]+\.vercel\.app' deploy-output.txt | tail -1)
+          echo "url=${DEPLOY_URL}" >> $GITHUB_OUTPUT
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+  # ─── Job 3: Post-Deploy Verification ─────────────────────────────────────────
+  post-deploy-verification:
+    name: Post-Deploy Health Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [deploy-production]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Wait for deployment to stabilize
+        run: sleep 15
+
+      - name: Smoke test — homepage loads (HTTP 200)
+        run: |
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" https://resumade.com)
+          if [ "$STATUS" != "200" ]; then
+            echo "Homepage returned HTTP $STATUS — expected 200"
+            exit 1
+          fi
+          echo "Homepage OK: HTTP $STATUS"
+
+      - name: Smoke test — /api/health returns 200
+        run: |
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" https://resumade.com/api/health)
+          if [ "$STATUS" != "200" ]; then
+            echo "/api/health returned HTTP $STATUS — expected 200"
+            exit 1
+          fi
+          echo "Health check OK: HTTP $STATUS"
+
+      - name: Verify security headers are present
+        run: |
+          HEADERS=$(curl -s -I https://resumade.com)
+          echo "$HEADERS"
+          # Check critical headers
+          echo "$HEADERS" | grep -i "x-content-type-options" || (echo "MISSING: X-Content-Type-Options header" && exit 1)
+          echo "$HEADERS" | grep -i "x-frame-options" || (echo "MISSING: X-Frame-Options header" && exit 1)
+          echo "$HEADERS" | grep -i "strict-transport-security" || (echo "MISSING: HSTS header" && exit 1)
+          echo "$HEADERS" | grep -i "content-security-policy" || (echo "MISSING: CSP header" && exit 1)
+          echo "All required security headers present"
+
+      - name: Run Playwright E2E smoke tests against production
+        run: npx playwright test --grep @smoke
+        env:
+          PLAYWRIGHT_BASE_URL: "https://resumade.com"
+        continue-on-error: true  # E2E failures surface as warning; don't auto-rollback
+
+      - name: Notify deployment success
+        if: success()
+        run: |
+          echo "Production deployment verified successfully"
+          echo "Deployment URL: https://resumade.com"
+          echo "Commit: ${{ github.sha }}"
+          echo "Author: ${{ github.actor }}"
+          # Optional: post to Slack via webhook
+          # curl -X POST ${{ secrets.SLACK_WEBHOOK_URL }} \
+          #   -H 'Content-type: application/json' \
+          #   --data '{"text":"Production deploy successful: ${{ github.sha }}"}'
+
+      - name: Notify deployment failure — trigger manual review
+        if: failure()
+        run: |
+          echo "Post-deploy verification FAILED"
+          echo "Commit: ${{ github.sha }}"
+          echo "Check Vercel dashboard to rollback: https://vercel.com/dashboard"
+          # Optional: post alert to Slack
+          # curl -X POST ${{ secrets.SLACK_WEBHOOK_URL }} \
+          #   -H 'Content-type: application/json' \
+          #   --data '{"text":"ALERT: Post-deploy smoke test failed for ${{ github.sha }} — manual rollback may be required"}'
