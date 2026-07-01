@@ -140,9 +140,7 @@ export function ResuMadeApp() {
       }
     } else {
       if (resumeText.trim().length < 50) {
-        setResumePasteError(
-          "Resume text must be at least 50 characters."
-        );
+        setResumePasteError("Resume text must be at least 50 characters.");
         valid = false;
       } else {
         setResumePasteError("");
@@ -154,19 +152,12 @@ export function ResuMadeApp() {
       if (!jdUrl.trim()) {
         setJdUrlError("Please enter a job posting URL.");
         valid = false;
-      } else if (jdUrlStatus !== "success") {
-        setJdUrlError(
-          'Please fetch the job description first by clicking "Fetch".'
-        );
-        valid = false;
       } else {
         setJdUrlError("");
       }
     } else {
       if (jdText.trim().length < 50) {
-        setJdPasteError(
-          "Job description must be at least 50 characters."
-        );
+        setJdPasteError("Job description must be at least 50 characters.");
         valid = false;
       } else {
         setJdPasteError("");
@@ -174,131 +165,96 @@ export function ResuMadeApp() {
     }
 
     return valid;
-  }, [
-    resumeInputMode,
-    resumeFile,
-    resumeText,
-    jdInputMode,
-    jdUrl,
-    jdUrlStatus,
-    jdText,
-  ]);
-
-  const handleScrapeUrl = useCallback(async (): Promise<void> => {
-    if (!jdUrl.trim()) {
-      setJdUrlError("Please enter a URL.");
-      return;
-    }
-
-    setJdUrlStatus("loading");
-    setJdUrlError("");
-
-    try {
-      const res = await fetch("/api/scrape", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: jdUrl.trim() }),
-      });
-
-      if (!res.ok) {
-        const data = (await res.json()) as { error?: { message?: string } };
-        throw new Error(
-          data?.error?.message ?? "Failed to fetch job description."
-        );
-      }
-
-      const data = (await res.json()) as { text: string };
-      setJdText(data.text);
-      setJdUrlStatus("success");
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : "Failed to fetch job description.";
-      setJdUrlError(msg);
-      setJdUrlStatus("error");
-    }
-  }, [jdUrl]);
-
-  const handleScrapeLinkedin = useCallback(async (): Promise<void> => {
-    if (!linkedinUrl.trim()) {
-      setLinkedinUrlError("Please enter a LinkedIn URL.");
-      return;
-    }
-
-    setLinkedinUrlStatus("loading");
-    setLinkedinUrlError("");
-
-    try {
-      const res = await fetch("/api/scrape", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: linkedinUrl.trim() }),
-      });
-
-      if (!res.ok) {
-        const data = (await res.json()) as { error?: { message?: string } };
-        throw new Error(
-          data?.error?.message ?? "Failed to fetch LinkedIn profile."
-        );
-      }
-
-      const data = (await res.json()) as { text: string };
-      setLinkedinText(data.text);
-      setLinkedinUrlStatus("success");
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : "Failed to fetch LinkedIn profile.";
-      setLinkedinUrlError(msg);
-      setLinkedinUrlStatus("error");
-    }
-  }, [linkedinUrl]);
+  }, [resumeInputMode, resumeFile, resumeText, jdInputMode, jdUrl, jdText]);
 
   const handleSubmit = useCallback(async (): Promise<void> => {
     if (!validateForm()) return;
 
     setError(null);
+
+    // Step 1: Scrape JD URL if in URL mode (before entering loading state so
+    // errors surface inline on the field rather than in the full-screen overlay)
+    if (jdInputMode === "url") {
+      setJdUrlStatus("loading");
+      setJdUrlError("");
+      try {
+        const res = await fetch("/api/scrape", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: jdUrl.trim() }),
+        });
+        if (!res.ok) {
+          const data = (await res.json()) as { error?: { message?: string } };
+          throw new Error(data?.error?.message ?? "Failed to fetch job description.");
+        }
+        const data = (await res.json()) as { text: string };
+        setJdText(data.text);
+        setJdUrlStatus("success");
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Failed to fetch job description.";
+        setJdUrlError(msg);
+        setJdUrlStatus("error");
+        return; // abort — show error on the field, don't start loading
+      }
+    }
+
+    // Step 2: Scrape LinkedIn URL if provided (optional — failure continues)
+    let finalLinkedinText = linkedinText;
+    if (linkedinInputMode === "url" && linkedinUrl.trim()) {
+      setLinkedinUrlStatus("loading");
+      setLinkedinUrlError("");
+      try {
+        const res = await fetch("/api/scrape", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: linkedinUrl.trim() }),
+        });
+        if (!res.ok) {
+          const data = (await res.json()) as { error?: { message?: string } };
+          throw new Error(data?.error?.message ?? "Failed to fetch LinkedIn profile.");
+        }
+        const data = (await res.json()) as { text: string };
+        finalLinkedinText = data.text;
+        setLinkedinText(data.text);
+        setLinkedinUrlStatus("success");
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Couldn't load LinkedIn profile.";
+        setLinkedinUrlError(msg);
+        setLinkedinUrlStatus("error");
+        finalLinkedinText = ""; // continue without LinkedIn
+      }
+    }
+
+    // Step 3: Enter loading state and run the full pipeline
     setStage("loading");
     startProgress();
 
     try {
-      // Step 1: Parse PDF if needed
+      // Parse PDF if needed
       let finalResumeText = resumeText;
       if (resumeInputMode === "upload" && resumeFile) {
         const formData = new FormData();
         formData.append("file", resumeFile);
-
-        const pdfRes = await fetch("/api/parse-pdf", {
-          method: "POST",
-          body: formData,
-        });
-
+        const pdfRes = await fetch("/api/parse-pdf", { method: "POST", body: formData });
         if (!pdfRes.ok) {
-          const data = (await pdfRes.json()) as {
-            error?: { message?: string };
-          };
-          throw new Error(
-            data?.error?.message ?? "Failed to parse PDF. Please try pasting your resume instead."
-          );
+          const data = (await pdfRes.json()) as { error?: { message?: string } };
+          throw new Error(data?.error?.message ?? "Failed to parse PDF. Please try pasting your resume instead.");
         }
-
         const pdfData = (await pdfRes.json()) as { text: string };
         finalResumeText = pdfData.text;
       }
 
-      // Step 2: Use scraped JD or pasted text
-      const finalJdText = jdText;
-
-      // Step 3: Process
       const processBody: {
         resumeText: string;
         jobDescriptionText: string;
         linkedinText?: string;
       } = {
         resumeText: finalResumeText,
-        jobDescriptionText: finalJdText,
+        jobDescriptionText: jdText,
       };
 
-      if (linkedinText.trim()) {
-        processBody.linkedinText = linkedinText.trim();
+      if (finalLinkedinText.trim()) {
+        processBody.linkedinText = finalLinkedinText.trim();
       }
 
       const processRes = await fetch("/api/process", {
@@ -308,12 +264,8 @@ export function ResuMadeApp() {
       });
 
       if (!processRes.ok) {
-        const data = (await processRes.json()) as {
-          error?: { message?: string };
-        };
-        throw new Error(
-          data?.error?.message ?? "Failed to process resume. Please try again."
-        );
+        const data = (await processRes.json()) as { error?: { message?: string } };
+        throw new Error(data?.error?.message ?? "Failed to process resume. Please try again.");
       }
 
       const processData = (await processRes.json()) as ProcessResult;
@@ -321,19 +273,22 @@ export function ResuMadeApp() {
       setResult(processData);
       setStage("results");
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : "An unexpected error occurred.";
+      const msg = err instanceof Error ? err.message : "An unexpected error occurred.";
       resetProgress();
       setError(msg);
       setStage("error");
     }
   }, [
     validateForm,
+    jdInputMode,
+    jdUrl,
+    jdText,
+    linkedinInputMode,
+    linkedinUrl,
+    linkedinText,
     resumeInputMode,
     resumeFile,
     resumeText,
-    jdText,
-    linkedinText,
     startProgress,
     finishProgress,
     resetProgress,
@@ -371,9 +326,7 @@ export function ResuMadeApp() {
   const canSubmit =
     !isLoading &&
     (resumeInputMode === "upload" ? resumeFile !== null : resumeText.length >= 50) &&
-    (jdInputMode === "url"
-      ? jdUrlStatus === "success"
-      : jdText.length >= 50);
+    (jdInputMode === "url" ? jdUrl.trim().length > 0 : jdText.length >= 50);
 
   // ── Render ────────────────────────────────────────────────────────────────────
 
@@ -491,13 +444,9 @@ export function ResuMadeApp() {
                     value={jdUrl}
                     onChange={(v) => {
                       setJdUrl(v);
-                      if (jdUrlStatus !== "idle") {
-                        setJdUrlStatus("idle");
-                        setJdText("");
-                      }
+                      setJdUrlStatus("idle");
                       setJdUrlError("");
                     }}
-                    onScrape={handleScrapeUrl}
                     status={jdUrlStatus}
                     error={jdUrlError}
                   />
@@ -552,13 +501,9 @@ export function ResuMadeApp() {
                     value={linkedinUrl}
                     onChange={(v) => {
                       setLinkedinUrl(v);
-                      if (linkedinUrlStatus !== "idle") {
-                        setLinkedinUrlStatus("idle");
-                        setLinkedinText("");
-                      }
+                      setLinkedinUrlStatus("idle");
                       setLinkedinUrlError("");
                     }}
-                    onScrape={handleScrapeLinkedin}
                     status={linkedinUrlStatus}
                     error={linkedinUrlError}
                     onFallback={() => setLinkedinInputMode("paste")}

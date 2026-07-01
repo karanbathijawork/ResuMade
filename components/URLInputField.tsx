@@ -1,15 +1,14 @@
 /**
- * components/URLInputField.tsx — URL input with an inline Fetch button and status feedback.
+ * components/URLInputField.tsx — URL input with inline status feedback.
  *
  * Manages four status states (idle, loading, success, error) and surfaces them via
  * both visual indicators (border colour, icon) and a screen-reader-only aria-live
- * region. Pressing Enter in the input triggers the fetch. On error, renders a
- * "paste the text instead" fallback link that calls onFallback (or focuses the input
- * if no fallback handler is provided).
+ * region. Fetching is triggered externally (on form submit) — no Fetch button.
+ * On error, renders a "paste the text instead" fallback link that calls onFallback.
  */
 "use client";
 
-import { useRef, useCallback, KeyboardEvent } from "react";
+import { useRef, useCallback } from "react";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -18,7 +17,6 @@ type UrlStatus = "idle" | "loading" | "success" | "error";
 interface URLInputFieldProps {
   value: string;
   onChange: (v: string) => void;
-  onScrape: () => Promise<void>;
   label: string;
   placeholder: string;
   status: UrlStatus;
@@ -96,7 +94,6 @@ function WarningIcon() {
 export function URLInputField({
   value,
   onChange,
-  onScrape,
   label,
   placeholder,
   status,
@@ -111,13 +108,6 @@ export function URLInputField({
   const isSuccess = status === "success";
   const isError = status === "error";
 
-  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter" && !isLoading) {
-      e.preventDefault();
-      onScrape();
-    }
-  };
-
   const handleFallbackClick = useCallback(() => {
     if (onFallback) {
       onFallback();
@@ -126,7 +116,6 @@ export function URLInputField({
     }
   }, [onFallback]);
 
-  // Input border class
   const inputBorderClass = isSuccess
     ? "border-[#15803D] focus:border-[#15803D] focus:ring-[#15803D]"
     : isError
@@ -139,85 +128,65 @@ export function URLInputField({
         {label}
       </label>
 
-      <div className="flex gap-2">
-        {/* Input */}
-        <div className="relative flex-1">
-          <input
-            ref={inputRef}
-            id="url-input-field"
-            type="url"
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder={placeholder}
-            disabled={isLoading}
-            aria-describedby={
-              [error ? errorId : "", statusRegionId].filter(Boolean).join(" ")
-            }
-            aria-invalid={isError}
-            className={[
-              "w-full rounded-lg border px-3 py-2.5 pr-9 text-sm text-gray-900 placeholder:text-gray-400",
-              "transition-colors duration-150",
-              "focus:outline-none focus:ring-2 focus:ring-offset-0",
-              "disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400",
-              inputBorderClass,
-            ].join(" ")}
-          />
-
-          {/* Inline status icon inside input */}
-          {isSuccess && (
-            <span
-              className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[#15803D]"
-              aria-hidden="true"
-            >
-              <CheckIcon />
-            </span>
-          )}
-          {isError && (
-            <span
-              className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[#DC2626]"
-              aria-hidden="true"
-            >
-              <WarningIcon />
-            </span>
-          )}
-        </div>
-
-        {/* Fetch button */}
-        <button
-          type="button"
-          onClick={onScrape}
-          disabled={isLoading || !value.trim()}
-          aria-label={isLoading ? "Fetching job description…" : "Fetch job description from URL"}
+      <div className="relative">
+        <input
+          ref={inputRef}
+          id="url-input-field"
+          type="url"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          disabled={isLoading}
+          aria-describedby={
+            [error ? errorId : "", statusRegionId].filter(Boolean).join(" ")
+          }
+          aria-invalid={isError}
           className={[
-            "inline-flex shrink-0 items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-all duration-150",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2",
-            isLoading || !value.trim()
-              ? "cursor-not-allowed bg-gray-100 text-gray-400"
-              : "bg-[#2563EB] text-white hover:bg-[#1D4ED8] active:bg-[#1E40AF]",
+            "w-full rounded-lg border px-3 py-2.5 pr-9 text-sm text-gray-900 placeholder:text-gray-400",
+            "transition-colors duration-150",
+            "focus:outline-none focus:ring-2 focus:ring-offset-0",
+            "disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400",
+            inputBorderClass,
           ].join(" ")}
-        >
-          {isLoading ? (
-            <>
-              <Spinner />
-              <span>Fetching…</span>
-            </>
-          ) : (
-            <span>Fetch</span>
-          )}
-        </button>
+        />
+
+        {/* Inline status icon */}
+        {isLoading && (
+          <span
+            className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-gray-400"
+            aria-hidden="true"
+          >
+            <Spinner />
+          </span>
+        )}
+        {isSuccess && (
+          <span
+            className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[#15803D]"
+            aria-hidden="true"
+          >
+            <CheckIcon />
+          </span>
+        )}
+        {isError && (
+          <span
+            className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[#DC2626]"
+            aria-hidden="true"
+          >
+            <WarningIcon />
+          </span>
+        )}
       </div>
 
-      {/* Accessible live region for status announcements */}
+      {/* Accessible live region */}
       <div
         id={statusRegionId}
         aria-live="polite"
         aria-atomic="true"
         className="sr-only"
       >
-        {isLoading && "Fetching job description, please wait."}
-        {isSuccess && "Job description fetched successfully."}
-        {isError && `Error: ${error ?? "Failed to fetch job description."}`}
+        {isLoading && "Fetching, please wait."}
+        {isSuccess && "Loaded successfully."}
+        {isError && `Error: ${error ?? "Failed to fetch."}`}
       </div>
 
       {/* Visible error + fallback */}
@@ -242,7 +211,7 @@ export function URLInputField({
       {/* Success confirmation */}
       {isSuccess && (
         <p className="text-xs text-[#15803D]">
-          Job description loaded successfully.
+          Loaded successfully.
         </p>
       )}
     </div>
