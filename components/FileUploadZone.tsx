@@ -141,140 +141,85 @@ export function FileUploadZone({
 
   const displayError = localError || error;
 
-  // Build zone class string
-  const baseClasses =
-    "relative flex min-h-[140px] cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 text-center transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2";
-
-  const stateClasses = file
-    ? "border-[#16A34A] bg-[#DCFCE7] cursor-default"
-    : isDragOver
-    ? "border-[#2563EB] bg-[#DBEAFE]"
-    : displayError
-    ? "border-[#DC2626] bg-red-50"
-    : "border-gray-300 bg-gray-50 hover:border-[#2563EB] hover:bg-blue-50";
-
-  const zoneClasses = `${baseClasses} ${stateClasses}`;
-
   return (
     <div>
       {file ? (
-        /* ── Uploaded state ─────────────────────────────────────────────── */
-        <div className={zoneClasses} role="region" aria-label="Uploaded file">
-          <div className="flex w-full items-center gap-3">
-            <div
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#15803D] text-white"
-              aria-hidden="true"
+        /* ── Uploaded state: compact file row ───────────────────────────── */
+        <div className="flex items-center gap-3 rounded-lg border border-[#16A34A] bg-[#DCFCE7] px-3 py-2.5">
+          <div
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[#15803D] text-white"
+            aria-hidden="true"
+          >
+            <svg
+              className="h-4 w-4"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
             >
-              <svg
-                className="h-5 w-5"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-                />
-              </svg>
-            </div>
-
-            <div className="min-w-0 flex-1 text-left">
-              <p className="truncate text-sm font-medium text-gray-900">
-                {file.name}
-              </p>
-              <p className="text-xs text-gray-500">{formatFileSize(file.size)}</p>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleRemoveClick}
-              className="ml-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-red-100 hover:text-[#DC2626] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DC2626]"
-              aria-label="Remove uploaded file"
-            >
-              <svg
-                className="h-4 w-4"
-                aria-hidden="true"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M6 18L18 6M6 6l12 12"
-                />
-              </svg>
-            </button>
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+              />
+            </svg>
           </div>
 
-          <input
-            ref={inputRef}
-            type="file"
-            accept=".pdf,application/pdf"
-            className="sr-only"
-            aria-hidden="true"
-            tabIndex={-1}
-            onChange={handleInputChange}
-          />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium text-gray-900">
+              {file.name}
+            </p>
+            <p className="text-xs text-gray-500">{formatFileSize(file.size)}</p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleRemoveClick}
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-red-100 hover:text-[#DC2626] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DC2626]"
+            aria-label="Remove uploaded file"
+          >
+            <svg className="h-3.5 w-3.5" aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+
+          <input ref={inputRef} type="file" accept=".pdf,application/pdf" className="sr-only" aria-hidden="true" tabIndex={-1} onChange={handleInputChange} />
         </div>
       ) : (
-        /* ── Default / drag / error state ──────────────────────────────── */
+        /* ── Default / drag / error state: sleek compact button ────────── */
         <div
-          role="button"
-          tabIndex={0}
-          aria-label="Upload PDF resume. Click or drag and drop a PDF file here."
-          className={zoneClasses}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
-          onClick={handleClick}
-          onKeyDown={handleKeyDown}
         >
-          {isDragOver ? (
-            <div className="flex flex-col items-center gap-2">
-              <UploadIcon className="h-8 w-8 text-[#2563EB]" />
-              <p className="text-sm font-medium text-[#2563EB]">
-                Drop your PDF here
-              </p>
-            </div>
-          ) : (
-            <div className="flex flex-col items-center gap-2">
-              <UploadIcon
-                className={`h-8 w-8 ${
-                  displayError ? "text-[#DC2626]" : "text-gray-400"
-                }`}
-              />
-              <div>
-                <p
-                  className={`text-sm font-medium ${
-                    displayError ? "text-[#DC2626]" : "text-gray-700"
-                  }`}
-                >
-                  {displayError
-                    ? displayError
-                    : "Click to upload or drag and drop"}
-                </p>
-                {!displayError && (
-                  <p className="mt-1 text-xs text-gray-500">
-                    PDF only · Max 10 MB
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
+          <div
+            role="button"
+            tabIndex={0}
+            aria-label="Upload PDF resume. Click or drag and drop a PDF file here."
+            onClick={handleClick}
+            onKeyDown={handleKeyDown}
+            className={[
+              "inline-flex cursor-pointer items-center gap-2 rounded-lg border border-dashed px-4 py-2.5 text-sm transition-all duration-150",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2",
+              isDragOver
+                ? "border-[#2563EB] bg-[#DBEAFE] text-[#2563EB]"
+                : displayError
+                ? "border-[#DC2626] bg-red-50 text-[#DC2626]"
+                : "border-gray-300 bg-gray-50 text-gray-700 hover:border-[#2563EB] hover:bg-blue-50 hover:text-[#2563EB]",
+            ].join(" ")}
+          >
+            <UploadIcon className="h-4 w-4 shrink-0" />
+            <span className="font-medium">
+              {isDragOver ? "Drop PDF here" : "Upload PDF"}
+            </span>
+            {!isDragOver && (
+              <span className={`text-xs ${displayError ? "text-[#DC2626]" : "text-gray-400"}`}>
+                · drag &amp; drop · max 10 MB
+              </span>
+            )}
+          </div>
 
-          <input
-            ref={inputRef}
-            type="file"
-            accept=".pdf,application/pdf"
-            className="sr-only"
-            aria-hidden="true"
-            tabIndex={-1}
-            onChange={handleInputChange}
-          />
+          <input ref={inputRef} type="file" accept=".pdf,application/pdf" className="sr-only" aria-hidden="true" tabIndex={-1} onChange={handleInputChange} />
         </div>
       )}
 

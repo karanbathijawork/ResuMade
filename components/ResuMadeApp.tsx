@@ -57,6 +57,7 @@ export interface ProcessResult {
 type Stage = "input" | "loading" | "results" | "error";
 type ResumeInputMode = "upload" | "paste";
 type JdInputMode = "url" | "paste";
+type LinkedInInputMode = "url" | "paste";
 type UrlStatus = "idle" | "loading" | "success" | "error";
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -82,7 +83,11 @@ export function ResuMadeApp() {
   const [jdPasteError, setJdPasteError] = useState<string>("");
 
   // LinkedIn
+  const [linkedinInputMode, setLinkedinInputMode] = useState<LinkedInInputMode>("url");
   const [linkedinUrl, setLinkedinUrl] = useState<string>("");
+  const [linkedinText, setLinkedinText] = useState<string>("");
+  const [linkedinUrlStatus, setLinkedinUrlStatus] = useState<UrlStatus>("idle");
+  const [linkedinUrlError, setLinkedinUrlError] = useState<string>("");
 
   // Results / error
   const [result, setResult] = useState<ProcessResult | null>(null);
@@ -213,6 +218,40 @@ export function ResuMadeApp() {
     }
   }, [jdUrl]);
 
+  const handleScrapeLinkedin = useCallback(async (): Promise<void> => {
+    if (!linkedinUrl.trim()) {
+      setLinkedinUrlError("Please enter a LinkedIn URL.");
+      return;
+    }
+
+    setLinkedinUrlStatus("loading");
+    setLinkedinUrlError("");
+
+    try {
+      const res = await fetch("/api/scrape", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: linkedinUrl.trim() }),
+      });
+
+      if (!res.ok) {
+        const data = (await res.json()) as { error?: { message?: string } };
+        throw new Error(
+          data?.error?.message ?? "Failed to fetch LinkedIn profile."
+        );
+      }
+
+      const data = (await res.json()) as { text: string };
+      setLinkedinText(data.text);
+      setLinkedinUrlStatus("success");
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Failed to fetch LinkedIn profile.";
+      setLinkedinUrlError(msg);
+      setLinkedinUrlStatus("error");
+    }
+  }, [linkedinUrl]);
+
   const handleSubmit = useCallback(async (): Promise<void> => {
     if (!validateForm()) return;
 
@@ -258,8 +297,8 @@ export function ResuMadeApp() {
         jobDescriptionText: finalJdText,
       };
 
-      if (linkedinUrl.trim()) {
-        processBody.linkedinText = linkedinUrl.trim();
+      if (linkedinText.trim()) {
+        processBody.linkedinText = linkedinText.trim();
       }
 
       const processRes = await fetch("/api/process", {
@@ -294,7 +333,7 @@ export function ResuMadeApp() {
     resumeFile,
     resumeText,
     jdText,
-    linkedinUrl,
+    linkedinText,
     startProgress,
     finishProgress,
     resetProgress,
@@ -312,6 +351,9 @@ export function ResuMadeApp() {
     setJdUrlStatus("idle");
     setJdUrlError("");
     setLinkedinUrl("");
+    setLinkedinText("");
+    setLinkedinUrlStatus("idle");
+    setLinkedinUrlError("");
     setResumeFileError("");
     setResumePasteError("");
     setJdPasteError("");
@@ -481,26 +523,57 @@ export function ResuMadeApp() {
             <section className="p-6" aria-labelledby="linkedin-section-label">
               <h2
                 id="linkedin-section-label"
-                className="mb-1 text-lg font-semibold text-gray-900"
+                className="mb-4 text-lg font-semibold text-gray-900"
               >
                 LinkedIn Profile{" "}
                 <span className="text-sm font-normal text-gray-400">
                   (optional)
                 </span>
               </h2>
-              <p className="mb-4 text-sm text-gray-500">
-                Add additional context from your LinkedIn profile to improve
-                customization.
-              </p>
 
-              <TextInputArea
-                id="linkedin-text"
-                label="LinkedIn profile summary or additional context"
-                value={linkedinUrl}
-                onChange={setLinkedinUrl}
-                placeholder="Paste your LinkedIn About section, extra skills, or additional work experience..."
-                maxLength={5000}
+              <InputToggle
+                name="linkedin-input-mode"
+                options={[
+                  { value: "url", label: "LinkedIn URL" },
+                  { value: "paste", label: "Paste Text" },
+                ]}
+                value={linkedinInputMode}
+                onChange={(v) => {
+                  setLinkedinInputMode(v as LinkedInInputMode);
+                  setLinkedinUrlError("");
+                }}
               />
+
+              <div className="mt-4">
+                {linkedinInputMode === "url" ? (
+                  <URLInputField
+                    label="LinkedIn profile URL"
+                    placeholder="https://linkedin.com/in/your-profile"
+                    value={linkedinUrl}
+                    onChange={(v) => {
+                      setLinkedinUrl(v);
+                      if (linkedinUrlStatus !== "idle") {
+                        setLinkedinUrlStatus("idle");
+                        setLinkedinText("");
+                      }
+                      setLinkedinUrlError("");
+                    }}
+                    onScrape={handleScrapeLinkedin}
+                    status={linkedinUrlStatus}
+                    error={linkedinUrlError}
+                    onFallback={() => setLinkedinInputMode("paste")}
+                  />
+                ) : (
+                  <TextInputArea
+                    id="linkedin-text"
+                    label="LinkedIn About section or extra context"
+                    value={linkedinText}
+                    onChange={setLinkedinText}
+                    placeholder="Paste your LinkedIn About section, extra skills, or additional work experience..."
+                    maxLength={5000}
+                  />
+                )}
+              </div>
             </section>
           </div>
 
